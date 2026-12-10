@@ -13,11 +13,16 @@ services:
     image: support-copilot:latest
     ports:
       - "8000:8000"
-    env_file:
-      - path: .env
-        required: false
+    # As chaves vem do ambiente ou de um arquivo .env ao lado deste (o Compose o le sozinho para
+    # preencher as variaveis abaixo). Sem nenhuma, o /chat responde em modo extrativo.
     environment:
       COPILOT_ENVIRONMENT: compose
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      COPILOT_LLM_PROVIDER: ${COPILOT_LLM_PROVIDER:-auto}
+      COPILOT_OPENAI_MODEL: ${COPILOT_OPENAI_MODEL:-gpt-4o-mini}
+      COPILOT_GEMINI_MODEL: ${COPILOT_GEMINI_MODEL:-gemini-3.5-flash}
+      COPILOT_API_KEY: ${COPILOT_API_KEY:-}
     read_only: true
     tmpfs:
       - /tmp
