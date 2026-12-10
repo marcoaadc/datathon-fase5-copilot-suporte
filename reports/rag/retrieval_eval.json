@@ -67,6 +67,32 @@
       "out_of_scope_refused": 1.0
     }
   ],
+  "robustness": [
+    {
+      "variant": "como escrita",
+      "hit_at_1": 0.8166666666666667,
+      "hit_at_4": 0.9833333333333333,
+      "passed_gate": 0.9833333333333333
+    },
+    {
+      "variant": "sem acentos",
+      "hit_at_1": 0.7666666666666667,
+      "hit_at_4": 0.9833333333333333,
+      "passed_gate": 0.9833333333333333
+    },
+    {
+      "variant": "sem acentos, minusculas",
+      "hit_at_1": 0.75,
+      "hit_at_4": 0.9833333333333333,
+      "passed_gate": 0.95
+    },
+    {
+      "variant": "MAIUSCULAS",
+      "hit_at_1": 0.8166666666666667,
+      "hit_at_4": 0.9833333333333333,
+      "passed_gate": 0.9666666666666667
+    }
+  ],
   "misses_hybrid": [
     {
       "question": "O que vem na caixa do produto?",

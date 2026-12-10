@@ -26,6 +26,8 @@ from supportcopilot.guardrails.normalize import strip_accents
 logger = logging.getLogger(__name__)
 
 RRF_K = 60
+MAX_UPPER_RATIO = 0.6
+MIN_LETTERS_FOR_CASE_CHECK = 8
 HYBRID, DENSE, LEXICAL = "hybrid", "dense", "lexical"
 SEARCH_MODES = (HYBRID, DENSE, LEXICAL)
 _TOKEN = re.compile(r"[a-z0-9]+(?:[.\-][a-z0-9]+)*")
@@ -41,6 +43,23 @@ _STOPWORDS = frozenset({
 
 def tokenize(text: str) -> list[str]:
     return [token for token in _TOKEN.findall(strip_accents(text.casefold())) if token not in _STOPWORDS]
+
+
+def normalize_query_case(query: str) -> str:
+    """Pergunta digitada quase toda em maiusculas vai para o embedding em minusculas.
+
+    O modelo de embeddings diferencia maiusculas de minusculas e foi treinado em texto normal:
+    "COMO TROCO A SENHA DO WI-FI?" fica longe do trecho que responde "como troco a senha do Wi-Fi?".
+    Medido no conjunto de avaliacao, perguntas em maiusculas passavam no portao de relevancia so
+    57% das vezes. Texto com caixa normal nao e alterado (siglas como WPS e DHCP ajudam a busca).
+    """
+    letters = [char for char in query if char.isalpha()]
+    if (
+        len(letters) >= MIN_LETTERS_FOR_CASE_CHECK
+        and sum(char.isupper() for char in letters) / len(letters) > MAX_UPPER_RATIO
+    ):
+        return query.lower()
+    return query
 
 
 def indexed_text(chunk: Document) -> str:
@@ -92,7 +111,7 @@ class KnowledgeBase:
         return sorted({str(chunk.metadata.get("source", "")) for chunk in self._chunks})
 
     def _query_vector(self, query: str) -> np.ndarray:
-        vector = np.asarray(self._embeddings.embed_query(query), dtype=np.float32)
+        vector = np.asarray(self._embeddings.embed_query(normalize_query_case(query)), dtype=np.float32)
         norm = float(np.linalg.norm(vector))
         return vector / norm if norm else vector
 

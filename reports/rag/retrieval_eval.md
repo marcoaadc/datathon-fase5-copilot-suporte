@@ -22,6 +22,17 @@ Similaridade do melhor trecho: perguntas respondiveis de 0.296 (minimo) a media 
 | 0.45 | 90.0% | 100.0% |
 | 0.50 | 80.0% | 100.0% |
 
+## Robustez a forma de digitar
+
+As mesmas perguntas respondiveis, reescritas como usuarios digitam (busca hibrida).
+
+| Variante | hit@1 | hit@4 | Passam no limiar |
+|---|---|---|---|
+| como escrita | 81.7% | 98.3% | 98.3% |
+| sem acentos | 76.7% | 98.3% | 98.3% |
+| sem acentos, minusculas | 75.0% | 98.3% | 95.0% |
+| MAIUSCULAS | 81.7% | 98.3% | 96.7% |
+
 ## Perguntas em que a secao esperada ficou fora do top 4 (hibrida)
 
 - O que vem na caixa do produto? (esperada 1.1; veio 9.1 Garantia, 1 Visão geral do produto, , 5.5 Acesso remoto)

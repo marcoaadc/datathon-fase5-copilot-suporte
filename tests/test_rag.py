@@ -9,7 +9,7 @@ from supportcopilot.guardrails.engine import GuardrailEngine
 from supportcopilot.rag import documents, prompts
 from supportcopilot.rag.bootstrap import build_knowledge_base
 from supportcopilot.rag.embeddings import HashingEmbeddings, build_embeddings
-from supportcopilot.rag.index import KnowledgeBase, RetrievedChunk, indexed_text, tokenize
+from supportcopilot.rag.index import KnowledgeBase, RetrievedChunk, indexed_text, normalize_query_case, tokenize
 from supportcopilot.rag.llm import build_llm
 from supportcopilot.rag.service import ANSWERED, BLOCKED, MODE_EXTRACTIVE, MODE_LLM, MODE_NONE, NOT_FOUND
 from tests.conftest import MANUAL_PDF, build_settings, scripted_llm
@@ -95,6 +95,19 @@ class TestIndex:
         chunk = Document(page_content="corpo", metadata={"section": "1 Título"})
         assert indexed_text(chunk) == "1 Título\ncorpo"
         assert indexed_text(Document(page_content="corpo")) == "corpo"
+
+    @pytest.mark.parametrize(
+        ("query", "expected"),
+        [
+            ("COMO TROCO A SENHA DO WI-FI?", "como troco a senha do wi-fi?"),
+            ("NÃO CONSIGO ABRIR A PÁGINA", "não consigo abrir a página"),
+            ("Como configuro o WPS e o DHCP?", "Como configuro o WPS e o DHCP?"),
+            ("Erro E102", "Erro E102"),
+            ("WPS", "WPS"),
+        ],
+    )
+    def test_only_mostly_uppercase_queries_are_lowercased_for_the_embedding(self, query, expected):
+        assert normalize_query_case(query) == expected
 
     def test_empty_knowledge_base_is_rejected(self):
         with pytest.raises(ValueError, match="ao menos um chunk"):

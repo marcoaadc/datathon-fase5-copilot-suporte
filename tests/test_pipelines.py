@@ -261,6 +261,12 @@ class TestRealEmbeddings:
         knowledge_base, _ = kb
         assert section in [chunk.section for chunk in knowledge_base.search(question, k=4)]
 
+    def test_uppercase_question_finds_the_same_section(self, kb):
+        knowledge_base, settings = kb
+        results = knowledge_base.search("COMO FAÇO A RESTAURAÇÃO DE FÁBRICA DO ROTEADOR?", k=4)
+        assert results[0].section == "6.3 Restauração de fábrica"
+        assert results[0].similarity >= settings.min_relevance
+
     def test_out_of_scope_question_stays_below_the_relevance_gate(self, kb):
         knowledge_base, settings = kb
         in_scope = max(c.similarity for c in knowledge_base.search("Como faço a restauração de fábrica do roteador?"))

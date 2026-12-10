@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import sys
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +29,19 @@ from supportcopilot.rag.index import DENSE, HYBRID, LEXICAL  # noqa: E402
 
 GOLDEN = ROOT / "tests" / "data" / "rag_golden.json"
 THRESHOLDS = (0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50)
+
+
+def _strip_accents(text: str) -> str:
+    return "".join(char for char in unicodedata.normalize("NFD", text) if not unicodedata.combining(char))
+
+
+# Como o usuario digita de verdade: sem acento, tudo em minusculas, tudo em maiusculas.
+VARIANTS = (
+    ("como escrita", lambda text: text),
+    ("sem acentos", _strip_accents),
+    ("sem acentos, minusculas", lambda text: _strip_accents(text).lower()),
+    ("MAIUSCULAS", str.upper),
+)
 
 
 def _rank(sections: list[str], expected: str) -> int | None:
@@ -64,6 +78,22 @@ def evaluate() -> dict:
         results = knowledge_base.search(question, k=k, candidates=candidates)
         return max((chunk.similarity for chunk in results), default=0.0)
 
+    robustness = []
+    for label, transform in VARIANTS:
+        ranks, passed = [], 0
+        for case in golden["in_scope"]:
+            results = knowledge_base.search(transform(case["question"]), k=k, candidates=candidates)
+            ranks.append(_rank([chunk.section for chunk in results], case["section"]))
+            passed += max((chunk.similarity for chunk in results), default=0.0) >= settings.min_relevance
+        robustness.append(
+            {
+                "variant": label,
+                "hit_at_1": sum(rank == 1 for rank in ranks) / len(ranks),
+                f"hit_at_{k}": sum(rank is not None for rank in ranks) / len(ranks),
+                "passed_gate": passed / len(ranks),
+            }
+        )
+
     inside = [top_similarity(case["question"]) for case in golden["in_scope"]]
     outside = [top_similarity(question) for question in golden["out_of_scope"]]
     sweep = [
@@ -91,6 +121,7 @@ def evaluate() -> dict:
         },
         "min_relevance": settings.min_relevance,
         "threshold_sweep": sweep,
+        "robustness": robustness,
         "misses_hybrid": misses,
     }
 
@@ -127,6 +158,19 @@ def to_markdown(result: dict) -> str:
         lines.append(
             f"| {row['threshold']:.2f}{marker} | {row['in_scope_passed']:.1%} | {row['out_of_scope_refused']:.1%} |"
         )
+    lines += [
+        "",
+        "## Robustez a forma de digitar",
+        "",
+        "As mesmas perguntas respondiveis, reescritas como usuarios digitam (busca hibrida).",
+        "",
+        f"| Variante | hit@1 | hit@{k} | Passam no limiar |",
+        "|---|---|---|---|",
+    ]
+    lines += [
+        f"| {row['variant']} | {row['hit_at_1']:.1%} | {row[f'hit_at_{k}']:.1%} | {row['passed_gate']:.1%} |"
+        for row in result["robustness"]
+    ]
     if result["misses_hybrid"]:
         lines += ["", f"## Perguntas em que a secao esperada ficou fora do top {k} (hibrida)", ""]
         lines += [
