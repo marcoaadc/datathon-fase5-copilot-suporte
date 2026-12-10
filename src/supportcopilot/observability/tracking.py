@@ -33,7 +33,14 @@ class Tracker:
                 if hasattr(stream, "reconfigure"):
                     stream.reconfigure(errors="replace")
             mlflow.set_tracking_uri(tracking_uri)
-            mlflow.set_experiment(experiment)
+            try:
+                mlflow.set_experiment(experiment)
+            except Exception as error:
+                raise RuntimeError(
+                    f"O servidor MLflow nao respondeu em {tracking_uri} ({type(error).__name__}). Suba-o com "
+                    "`make mlflow-server` (ou `mlflow server --backend-store-uri sqlite:///mlflow.db --port 5000`) "
+                    "ou deixe COPILOT_MLFLOW_TRACKING_URI vazio para treinar sem rastreamento."
+                ) from error
             self._mlflow = mlflow
 
     @contextlib.contextmanager

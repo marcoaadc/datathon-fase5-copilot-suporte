@@ -106,6 +106,20 @@ class TestTrackerDisabled:
             assert tracker.log_model(object(), ["x"]) is None
 
 
+class TestTrackerUnreachable:
+    def test_unreachable_server_gives_an_actionable_error(self, monkeypatch):
+        monkeypatch.setenv("MLFLOW_HTTP_REQUEST_MAX_RETRIES", "0")
+        monkeypatch.setenv("MLFLOW_HTTP_REQUEST_TIMEOUT", "2")
+        import mlflow
+
+        previous = mlflow.get_tracking_uri()
+        try:
+            with pytest.raises(RuntimeError, match="make mlflow-server"):
+                Tracker("http://127.0.0.1:9", "experimento")
+        finally:
+            mlflow.set_tracking_uri(previous)
+
+
 @pytest.mark.slow
 class TestMlflowIntegration:
     """Treino e relatorio de drift rastreados em um MLflow real (backend sqlite em disco)."""
