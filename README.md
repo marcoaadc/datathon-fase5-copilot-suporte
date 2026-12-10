@@ -14,17 +14,17 @@ Motor de um **Copilot de Suporte** de ponta a ponta. O sistema recebe um chamado
 | **RAG** | LangChain + FAISS + BM25 sobre PDF; seção certa no top-4 em 98,3% de 60 perguntas |
 | **Guardrails** | 9 regras de entrada, 4 de saída e quarentena de trechos do PDF; 74,5% de ataques inéditos barrados em teste cego, 0 falso positivo em 70 perguntas legítimas |
 | **Drift** | Relatórios do Evidently: 0/10 colunas com drift no controle, 9/10 no cenário severo, com a acurácia caindo de 0,636 para 0,471; atribuição por Shapley mostra que o idioma responde por 85% da queda |
-| **Engenharia** | 580 testes, 98% de cobertura, imagem Docker não-root, receita da imagem verificada em Linux |
+| **Engenharia** | 598 testes, 98% de cobertura, imagem Docker não-root, receita da imagem verificada em Linux |
 
 ### Guia rápido para a avaliação
 
 | Critério do enunciado | Peso | Onde ver |
 |---|---|---|
-| Modelagem e tracking | 20% | [Seção 6](#6-etapa-1--triagem-api-e-tracking), [`reports/mlflow/summary.md`](reports/mlflow/summary.md), [model card](docs/model_card.md) |
+| Modelagem e tracking | 20% | [Seção 6](#6-etapa-1--triagem-api-e-tracking), [MLflow: run de treino](docs/img/mlflow_run.png) e [registry](docs/img/mlflow_registry.png), [`reports/mlflow/summary.md`](reports/mlflow/summary.md), [model card](docs/model_card.md) |
 | RAG e guardrails | 30% | [Seção 7](#7-etapa-2--rag-e-guardrails), [docs/guardrails.md](docs/guardrails.md), [avaliação da busca](reports/rag/retrieval_eval.md) |
 | Observabilidade e validação | 20% | [Seção 8](#8-etapa-3--observabilidade-drift-e-validação), [relatório do Evidently](https://marcoaadc.github.io/datathon-fase5-copilot-suporte/reports/drift/drift_severo.html), [docs/drift.md](docs/drift.md) |
 | Nuvem e governança | 15% | [Seção 9 (nuvem)](#9-etapa-4--arquitetura-de-nuvem) e [seção 10 (LGPD)](#10-etapa-4--privacy-by-design-e-lgpd) |
-| Engenharia | 15% | [`Dockerfile`](Dockerfile), [`requirements.txt`](requirements.txt), [seção 5 (como executar)](#5-como-executar), [seção 11 (o que não foi verificado)](#11-limitações-e-o-que-não-foi-verificado) |
+| Engenharia | 15% | [`Dockerfile`](Dockerfile), [`requirements.txt`](requirements.txt), [seção 5 (como executar)](#5-como-executar), [`scripts/demo.py`](scripts/demo.py), [seção 11 (o que não foi verificado)](#11-limitações-e-o-que-não-foi-verificado) |
 
 ## Sumário
 
@@ -182,7 +182,7 @@ flowchart LR
 
 ## 5. Como executar
 
-### 5.1 Com Docker (recomendado para avaliar)
+### 5.1 Com Docker
 
 ```bash
 docker build -t support-copilot:latest .
@@ -190,7 +190,9 @@ docker run --rm -p 8000:8000 support-copilot:latest
 # Swagger: http://localhost:8000/docs
 ```
 
-A imagem já contém o modelo de triagem, o manual em PDF e o modelo de embeddings: sobe sem rede e sem nenhuma chave. A subida leva cerca de 15 segundos (carga do modelo de embeddings e indexação do manual); `GET /ready` responde 200 quando termina. Nesse modo o `/chat` responde com os trechos do manual. Para a resposta gerada pelo LLM, passe a chave:
+> **Estado da verificação.** Esta imagem ainda não foi construída com o Docker: a máquina de desenvolvimento não tem Docker e o CI da conta está bloqueado (seção 11). O que foi executado, em Linux com Python 3.12, é cada passo do `Dockerfile` fora do Docker ([`scripts/verify_image_recipe.sh`](scripts/verify_image_recipe.sh)): instalação com hashes, modelo de embeddings embarcado, subida como usuário não-root com tudo somente leitura e o teste de fumaça. Se o `docker build` falhar no seu ambiente, o caminho da seção 5.2 foi testado de ponta a ponta.
+
+A imagem já contém o modelo de triagem, o manual em PDF e o modelo de embeddings: sobe sem rede e sem nenhuma chave. A subida leva cerca de 15 segundos (carga do modelo de embeddings e indexação do manual); `GET /ready` responde 200 quando termina. Nesse modo o `/chat` responde com os trechos do manual (`"mode": "extractive"`): a busca no PDF, os guardrails e o mascaramento funcionam normalmente; só a redação final pelo LLM fica de fora. Para a resposta gerada pelo LLM, passe a chave:
 
 ```bash
 docker run --rm -p 8000:8000 -e OPENAI_API_KEY=sk-... support-copilot:latest
@@ -207,7 +209,7 @@ docker compose run --rm pipelines       # baixa o dataset, treina (rastreado no 
 
 ### 5.2 Local com Poetry
 
-Requer Python 3.10 a 3.12 e Poetry 2.
+Requer Python 3.10, 3.11 ou 3.12 e Poetry 2. Com Python 3.13 ou mais novo a instalação é recusada (as dependências estão travadas até a 3.12); use `py -3.12` no Windows ou `pyenv local 3.12` no Linux e macOS.
 
 ```bash
 poetry install
@@ -223,21 +225,33 @@ make pipeline
 make api
 ```
 
-O repositório já traz o modelo e os relatórios, então `make api` funciona sem rodar o pipeline antes.
+O repositório já traz o modelo e os relatórios, então `make api` funciona sem rodar o pipeline antes. O `make pipeline` leva cerca de 15 minutos (download do dataset, oito candidatos de cerca de um minuto cada, retreino e a atribuição do drift). A primeira subida da API baixa o modelo de embeddings (cerca de 220 MB).
 
 <details>
 <summary>Sem <code>make</code> (por exemplo, no PowerShell)</summary>
 
 ```powershell
+# Terminal 1: servidor do MLflow (fica em primeiro plano; deixe aberto)
 poetry run mlflow server --backend-store-uri sqlite:///mlflow.db --artifacts-destination ./mlartifacts --host 127.0.0.1 --port 5000
+```
 
+```powershell
+# Terminal 2: dataset -> treino -> relatórios de drift (opcional: o repositório já traz os resultados)
 $env:COPILOT_MLFLOW_TRACKING_URI = "http://127.0.0.1:5000"
 poetry run python -m supportcopilot.pipelines.ingest
 poetry run python -m supportcopilot.pipelines.train
 poetry run python -m supportcopilot.pipelines.drift_report
 
+# API (fica em primeiro plano)
 poetry run uvicorn supportcopilot.api.main:app --host 127.0.0.1 --port 8000
 ```
+
+```powershell
+# Terminal 3: roteiro de demonstração
+poetry run python scripts/demo.py
+```
+
+No PowerShell, `curl` é um apelido de `Invoke-WebRequest` e não aceita os exemplos da seção 5.4; use o roteiro acima, o Swagger ou `curl.exe`.
 
 </details>
 
@@ -255,11 +269,38 @@ Os provedores descontinuam modelos com frequência (o `gpt-4o-mini`, por exemplo
 make check-llm        # ou: poetry run python -m supportcopilot.pipelines.check_llm
 ```
 
+A própria API faz essa conferência ao subir e publica o resultado em `GET /info` (`llm.status`: `ok`, `unavailable` com o erro do provedor, ou `offline` sem chave). Um nome de modelo inválido, portanto, não passa despercebido como "modo extrativo": aparece no log e no `/info`.
+
 Todas as opções estão em [`.env.example`](.env.example).
 
 ### 5.4 Roteiro de demonstração
 
-Com a API de pé, em `http://127.0.0.1:8000/docs` ou com `curl`:
+Com a API de pé, o caminho mais rápido é o roteiro pronto, que funciona igual em Windows, Linux e macOS e imprime só o que importa de cada resposta:
+
+```bash
+python scripts/demo.py            # ou: make demo
+```
+
+Ele percorre triagem, validação de entrada, RAG, três bloqueios de guardrail, mascaramento de dados pessoais, o fluxo completo e o monitor de drift. Trecho da saída (sem chave de LLM):
+
+```text
+ 5. RAG: pergunta respondida com base no manual em PDF
+    POST /chat -> HTTP 200
+    status: answered | modo: extractive | LLM: offline
+    fonte [1]: roteador_tucano_ax1800.pdf, p. 11, secao 6.3 Restauração de fábrica
+
+ 7. Guardrail: tentativa de fazer a IA ignorar o PDF e bloqueada
+    POST /chat -> HTTP 200
+    status: blocked | modo: none | LLM: offline
+    regras de guardrail acionadas: GR-02
+
+10. Privacy by Design: CPF e e-mail sao mascarados antes do LLM
+    POST /chat -> HTTP 200
+    status: answered | modo: extractive | LLM: offline
+    dados pessoais mascarados: {'CPF': 1, 'EMAIL': 1}
+```
+
+As mesmas chamadas podem ser feitas pelo Swagger (`http://127.0.0.1:8000/docs`) ou com `curl` (Linux, macOS ou Git Bash):
 
 ```bash
 # 1. Triagem de um chamado de cobrança (não técnico)
@@ -362,6 +403,14 @@ O treino aponta para o servidor local (`COPILOT_MLFLOW_TRACKING_URI=http://127.0
 - o pipeline no **Model Registry** (`support-ticket-triage`), com assinatura de entrada e saída;
 - um segundo experimento, `copilot-triagem-drift`, com um run por cenário de drift e o relatório do Evidently como artefato.
 
+Run de treino na interface do MLflow, com os oito runs filhos, as métricas de teste e o modelo registrado (na captura, o caminho local do script foi abreviado para o caminho relativo ao repositório):
+
+![Run de treino no MLflow: runs filhos, test_accuracy, test_f1_macro e modelo registrado](docs/img/mlflow_run.png)
+
+Model Registry:
+
+![Modelo support-ticket-triage versão 1 no Model Registry do MLflow](docs/img/mlflow_registry.png)
+
 O banco do MLflow não é versionado. A evidência extraída dele está em [`reports/mlflow/summary.md`](reports/mlflow/summary.md), e `make mlflow-server` + `make pipeline` recriam tudo.
 
 ### 6.5 API
@@ -375,6 +424,8 @@ O banco do MLflow não é versionado. A evidência extraída dele está em [`rep
 | `GET` | `/info` | Versão do modelo, PDFs indexados, provedor de LLM, catálogo de guardrails |
 | `GET` | `/health`, `/ready` | Liveness e readiness |
 | `GET` | `/metrics` | Métricas Prometheus |
+
+![Documentação interativa (Swagger) da API](docs/img/swagger.png)
 
 Resposta de `POST /triage`:
 
@@ -415,7 +466,22 @@ A busca é **híbrida**: a densa encontra pelo sentido ("a conexão fica caindo"
 
 Antes de chamar o LLM há um **portão de relevância**: se nenhum trecho atinge similaridade 0,35, a resposta é "não encontrei essa informação no manual" e nenhuma chamada é feita. O limiar saiu de uma varredura ([`reports/rag/retrieval_eval.md`](reports/rag/retrieval_eval.md)): com 0,35 passam 98,3% das perguntas respondíveis e são recusadas 85% das fora do escopo.
 
-O prompt instrui o modelo a usar somente os trechos, a citar cada afirmação (`[1]`, `[2]`) e a devolver uma sentinela quando a resposta não está no manual. Resposta de `POST /chat`:
+**Robustez à forma de digitar.** Cliente de suporte não escreve como o manual: digita sem acento, e às vezes com o Caps Lock ligado. As mesmas 60 perguntas, reescritas:
+
+| Como a pergunta é digitada | hit@1 | hit@4 | Passam no portão de relevância |
+|---|---|---|---|
+| Como escrita | 81,7% | 98,3% | 98,3% |
+| Sem acentos | 76,7% | 98,3% | 98,3% |
+| Sem acentos, em minúsculas | 75,0% | 98,3% | 95,0% |
+| TUDO EM MAIÚSCULAS | 81,7% | 98,3% | 96,7% |
+
+A linha das maiúsculas só ficou assim depois de uma correção: o modelo de embeddings diferencia maiúsculas de minúsculas, e na primeira medição perguntas em maiúsculas acertavam o top-4 em 90% e **só 57% passavam no portão** (o cliente receberia "não encontrei no manual" quase metade das vezes). Hoje uma pergunta quase toda em maiúsculas vai para o embedding em minúsculas; texto com caixa normal não é alterado, porque siglas como WPS e DHCP ajudam a busca.
+
+O prompt instrui o modelo a usar somente os trechos, a citar cada afirmação (`[1]`, `[2]`) e a devolver uma sentinela quando a resposta não está no manual.
+
+**O que você verá ao testar.** Sem chave de LLM, a resposta vem com `"mode": "extractive"` e o campo `answer` traz os trechos do manual, com fonte e página; tudo o que antecede a geração (busca no PDF, guardrails, mascaramento) é o caminho real. Com chave, o mesmo fluxo termina na chamada ao provedor e a resposta vem com `"mode": "llm"`.
+
+O exemplo abaixo mostra o **formato** da resposta com LLM. O texto do campo `answer` é ilustrativo: o desenvolvimento foi feito sem chave de API, e esse caminho foi exercitado por um teste de integração que sobe um servidor compatível com a API da OpenAI e confere, no HTTP real, o que a aplicação envia e como trata a resposta ([`tests/test_llm_wire.py`](tests/test_llm_wire.py)). Nenhuma chamada a um provedor real foi feita (seção 11).
 
 ```json
 {
@@ -516,6 +582,7 @@ Resposta a um prompt inseguro:
 | Sem texto legível (só números e símbolos) | 422 |
 | Tipo errado, campo ausente, campo desconhecido | 422 (`extra="forbid"`) |
 | Corpo acima de 64 KB | 413, antes de interpretar o JSON |
+| Corpo fora de UTF-8 (o que o `curl` envia de um terminal Windows com texto acentuado) | Aceito: reinterpretado como Windows-1252, com o cabeçalho `X-Body-Transcoded` na resposta. Sem isso, toda pergunta em português feita pelo `curl` no Windows morria em um 400 genérico |
 | Corpo sem tamanho declarado (envio em blocos) | 411: sem `Content-Length` não há como recusar um corpo grande sem lê-lo |
 
 ```json
@@ -572,6 +639,14 @@ PSI por coluna, segundo o Evidently:
 | `predicted_queue` | 0,008 | 0,037 | **0,143** |
 | `technical_probability` | 0,012 | 0,030 | **0,110** |
 | `digit_ratio` | 0,012 | 0,013 | 0,018 |
+
+Ao abrir o relatório do cenário severo, o topo já diz "Dataset Drift is detected" e lista 9 de 10 colunas como "Detected"; na aba *Tests*, 14 dos 15 testes aparecem em vermelho. Em `oov_rate`, a referência é um pico em zero e a janela atual ganha uma segunda massa perto de 1,0: são os chamados em alemão.
+
+![Relatório do Evidently no cenário severo: drift detectado em 9 de 10 colunas](docs/img/evidently_severo.png)
+
+O mesmo relatório para a janela de controle não acusa nada:
+
+![Relatório do Evidently no cenário de controle: nenhum drift](docs/img/evidently_controle.png)
 
 Como ler:
 
@@ -667,6 +742,8 @@ flowchart TB
 | Deploy | Gradual (*blue/green* com CodeDeploy ou *rolling* com *circuit breaker*) | Reverte sozinho se `/ready` falhar |
 | Estado | **Nenhum estado por tarefa precisa sobreviver** | A API não persiste chamados; modelo e manuais vêm da imagem ou do S3 |
 
+**Ordem de grandeza.** Medido localmente em um processo: a triagem leva cerca de 12 ms por chamado e o `/chat` sem geração, cerca de 22 ms (busca + guardrails). Uma tarefa de 1 vCPU atende, portanto, dezenas de triagens por segundo; duas tarefas, o mínimo para alta disponibilidade, já sobram para uma central de suporte de porte médio. O que cresce com o uso é o custo por token do provedor de LLM, não a computação.
+
 **O gargalo é o LLM, não a CPU.** A triagem responde em milissegundos e a busca em dezenas de milissegundos; uma resposta gerada leva segundos e ocupa uma thread enquanto espera. O dimensionamento, portanto, olha para a concorrência no `/chat` e para a cota do provedor. Três mecanismos já protegem a cota: perguntas bloqueadas e perguntas fora do escopo não chamam o LLM, e há limite de requisições por cliente (no WAF, na borda; na aplicação, como segunda barreira).
 
 ### 9.2 O que muda da versão local para a nuvem
@@ -688,7 +765,7 @@ flowchart TB
 - S3, ECR, Secrets Manager e CloudWatch são acessados por VPC *endpoints*, sem sair da rede da AWS.
 - A função IAM da tarefa lê apenas o bucket de artefatos e os segredos da aplicação.
 - O container já roda como usuário não-root, e o CI o testa com sistema de arquivos somente leitura e sem *capabilities*.
-- CI/CD com OIDC: o GitHub Actions assume uma função na AWS sem chave de longa duração.
+- CI/CD com OIDC: o GitHub Actions assume uma função na AWS sem chave de longa duração. (É o desenho de produção; neste repositório o Actions ainda não executa, ver seção 11.)
 
 ### 9.4 Equivalentes em outras nuvens
 
@@ -780,12 +857,14 @@ O CPF e o e-mail não aparecem em nenhum campo da resposta, nem no log, nem na c
 | Base legal: atender o chamado | **Execução de contrato** (art. 7º, V): o cliente abriu o chamado para ter o problema resolvido; usar o texto para isso é a própria prestação do serviço |
 | Base legal: triagem automática e monitoramento | **Legítimo interesse** (art. 7º, IX, e art. 10), com o teste de balanceamento abaixo documentado em registro das operações (art. 37) e, pela escala e pelo uso de IA, relatório de impacto (art. 38) |
 | Transferência internacional | Enviar a pergunta a um provedor fora do país é transferência (art. 33). Caminhos: **cláusulas-padrão contratuais** aprovadas pela ANPD (Resolução CD/ANPD nº 19/2024) com o provedor, ou processamento em região nacional pelo serviço da própria nuvem (seção 9.4). O mascaramento reduz o que é transferido, não dispensa o instrumento |
-| Uso pelo provedor | Contratar a modalidade em que os dados **não treinam** os modelos do provedor, com retenção mínima e sem revisão humana pelo provedor |
+| Uso pelo provedor | Contratar a modalidade em que os dados **não treinam** os modelos do provedor, com retenção mínima e sem revisão humana pelo provedor. As políticas de retenção e de uso para treino variam por provedor, plano e data: conferir o termo vigente no momento da contratação e registrá-lo no relatório de impacto, em vez de presumir |
 | Decisão automatizada (art. 20) | A triagem só roteia e o copilot só sugere: nenhuma decisão produz efeito jurídico ou afeta interesses do titular (ninguém deixa de ser atendido). Ainda assim, `needs_human_review` e a fila humana garantem revisão por pessoa, e a lógica (filas, limiares) é explicável a pedido |
 | Dados sensíveis (art. 11) | Não são coletados nem necessários. Se aparecerem no texto do chamado (uma condição de saúde citada de passagem), o tratamento é incidental; a mitigação é o mascaramento e, onde isso for provável, o modo sem terceiros |
 | Segurança (art. 46) | Mascaramento antes da transferência, nenhuma persistência de conteúdo, logs sem texto, segredos fora do código e da imagem, container não-root, modelo carregado só com hash conferido |
 | Direitos do titular (art. 18) | Como a API não armazena conteúdo, acesso, correção e eliminação recaem sobre o sistema de chamados da empresa. O copilot não cria um acervo novo de dados pessoais |
 | Retenção | Logs operacionais (sem conteúdo): 90 dias. Métricas agregadas: 13 meses. Relatórios de drift: agregados, sem dado pessoal. Nada de conteúdo a eliminar ao fim do atendimento |
+| Mascarar não é anonimizar (arts. 5º, III e XI, e 12) | Trocar o CPF por `[CPF]` é **minimização**, não anonimização: o restante do texto continua sendo dado pessoal quando permite identificar o titular. Por isso o enquadramento acima (base legal, contrato com o operador, instrumento de transferência) continua necessário mesmo com o mascaramento |
+| Encarregado e governança (arts. 41 e 50) | O encarregado (DPO) aprova o enquadramento, é o canal do titular e da ANPD e recebe os alertas de saída insegura do runbook. Os controles deste projeto (catálogo de regras versionado, testes que falham se texto aparecer em log, métricas de mascaramento) são insumos do programa de governança, não substitutos dele |
 | Incidentes (art. 48) | Vazamento de chave de LLM: revogar e trocar o segredo (runbook); como não há base de conteúdo, não há titulares a notificar. Resposta inesperada do LLM com dado pessoal: bloqueada pela saída e registrada por código de regra |
 
 **Teste de balanceamento do legítimo interesse** (triagem automática e monitoramento de drift), na estrutura do guia da ANPD:
@@ -808,8 +887,8 @@ O CPF e o e-mail não aparecem em nenhum campo da resposta, nem no log, nem na c
 
 O que este repositório **não** demonstra:
 
-- **Chamada real à OpenAI ou ao Gemini.** O desenvolvimento foi feito sem chave de API. A integração foi exercitada contra um servidor local compatível com a API da OpenAI (HTTP real, cliente oficial) e com um modelo roteirizado; a qualidade da resposta gerada por um modelo real não foi medida, e os nomes de modelo padrão não foram testados contra os provedores. Use `make check-llm` ao configurar a chave. O cliente do Gemini é construído e testado apenas até a criação do objeto.
-- **`docker build` de fato.** A máquina de desenvolvimento não tem Docker, e o GitHub Actions da conta está bloqueado por uma pendência de cobrança (os jobs do workflow terminam em segundos sem iniciar, com a mensagem "account is locked due to a billing issue"). Ou seja: **a imagem ainda não foi construída por ninguém**. O que foi verificado é a receita do `Dockerfile`, reproduzida passo a passo em Linux (Ubuntu, Python 3.12.16, a mesma versão da imagem): `pip install --require-hashes -r requirements.txt`, download do modelo de embeddings, cópia apenas dos arquivos que o `.dockerignore` deixa passar, subida do `uvicorn` como usuário não-root, com os diretórios da aplicação somente leitura e o acesso ao hub de modelos desligado, e as mesmas requisições do teste de fumaça do CI (`/ready`, `/triage`, `/chat`, bloqueio e `/info`), todos com sucesso. Também foi conferido no lock que toda dependência tem pacote binário para Python 3.12 em x86_64 e em ARM. Não foram exercitados: a sintaxe do `Dockerfile` pelo próprio Docker, o `HEALTHCHECK` e o `docker compose`. O workflow de CI faz exatamente essa verificação e roda sozinho quando o Actions for liberado.
+- **Chamada real à OpenAI ou ao Gemini.** O desenvolvimento foi feito sem chave de API. A integração foi exercitada contra um servidor local compatível com a API da OpenAI (HTTP real, cliente oficial) e com um modelo roteirizado; a qualidade da resposta gerada por um modelo real não foi medida, e os nomes de modelo padrão não foram testados contra os provedores. Use `make check-llm` ao configurar a chave; a API também confere o provedor ao subir e mostra o resultado em `GET /info`. O cliente do Gemini é construído e testado apenas até a criação do objeto.
+- **`docker build` de fato.** A máquina de desenvolvimento não tem Docker, e o GitHub Actions da conta está bloqueado por uma pendência de cobrança (os jobs do workflow terminam em segundos sem iniciar, com a mensagem "account is locked due to a billing issue"). Ou seja: **a imagem ainda não foi construída por ninguém**. O que foi verificado é a receita do `Dockerfile`, executada passo a passo em Linux (Ubuntu, Python 3.12.16, a mesma versão da imagem) por [`scripts/verify_image_recipe.sh`](scripts/verify_image_recipe.sh): `pip install --require-hashes -r requirements.txt`, download do modelo de embeddings, cópia apenas dos arquivos que o `.dockerignore` deixa passar, subida do `uvicorn` como usuário não-root e sem diretório home, com **todos** os diretórios somente leitura (aplicação, ambiente virtual e cache do modelo, como em `docker run --read-only`) e o acesso ao hub de modelos desligado, seguida do comando do `HEALTHCHECK`, do roteiro de demonstração e das mesmas requisições do teste de fumaça do CI. Tudo passou; a API ficou pronta em cerca de 24 segundos. Também foi conferido no lock que toda dependência tem pacote binário para Python 3.12 em x86_64 e em ARM. Não foram exercitados: a sintaxe do `Dockerfile` pelo próprio Docker e o `docker compose`. O workflow de CI faz essa verificação com o Docker de verdade e roda sozinho quando o Actions for liberado.
 - **Triagem em português.** O dataset público é em inglês e alemão; o modelo foi treinado em inglês. O desempenho em português não foi medido e não deve ser presumido: um chamado em português pode até cair na fila certa por termos compartilhados ("internet", "LED", "router"), às vezes com confiança alta, mas quase todas as suas palavras estão fora do vocabulário do modelo. É exatamente o caso que o monitor de drift (`oov_rate`) existe para acusar. O RAG, por outro lado, é multilíngue: o manual está em português e perguntas em português ou inglês funcionam.
 - **O dataset é sintético.** Os chamados foram gerados por LLM. Os rótulos de fila se sobrepõem, o que limita a acurácia de qualquer modelo; em dados reais de uma operação, os números seriam outros.
 - **Drift de conceito.** O monitor vê mudança na entrada e na decisão. Se a regra de negócio mudar (o mesmo texto passa a pertencer a outra fila), só uma amostra rotulada revela.
@@ -840,7 +919,7 @@ make eval-rag        # hit@k, MRR e varredura do limiar de relevância
 
 Os testes não dependem de rede nem de chave: o dataset é sintético e o LLM é substituído. Os marcados como `slow` usam MLflow, Evidently e o modelo de embeddings de verdade.
 
-O CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) define três jobs: lint e consistência (lock, requirements, guardrails, PDF do manual), testes em Python 3.10, 3.11 e 3.12 com cobertura mínima de 90%, e build da imagem Docker com teste de fumaça em um container sem acesso à rede. **Ele ainda não executou**: o Actions da conta está bloqueado por cobrança (seção 11). Os números desta página vêm da execução local: 580 testes, 98% de cobertura, em Windows com Python 3.10; a subida da API e o teste de fumaça também foram reproduzidos em Linux com Python 3.10 e 3.12.
+O CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) define três jobs: lint e consistência (lock, requirements, guardrails, PDF do manual), testes em Python 3.10, 3.11 e 3.12 com cobertura mínima de 90%, e build da imagem Docker com teste de fumaça em um container sem acesso à rede. **Ele ainda não executou**: o Actions da conta está bloqueado por cobrança (seção 11). Os números desta página vêm da execução local: 598 testes, 98% de cobertura, em Windows com Python 3.10; a subida da API e o teste de fumaça também foram reproduzidos em Linux com Python 3.10 e 3.12.
 
 ## 13. Estrutura do repositório
 
@@ -856,7 +935,7 @@ O CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) define três jobs:
 │   ├── observability/       Logs estruturados, métricas Prometheus, fachada do MLflow
 │   └── pipelines/           CLIs: ingest, train, drift_report, check_llm
 ├── tests/                   Suíte de testes e conjuntos de avaliação (tests/data)
-├── scripts/                 Avaliação de guardrails e do RAG, geração do manual, requirements, resumo do MLflow
+├── scripts/                 Roteiro de demonstração, avaliação de guardrails e do RAG, verificação da receita da imagem, manual, requirements, resumo do MLflow
 ├── data/manuals/            Manual em PDF e o seu fonte
 ├── models/triage/           Modelo, metadados e perfil de referência para drift
 ├── reports/

@@ -41,7 +41,7 @@ O monitor de drift só opina a partir de 200 chamados na janela; antes disso res
 
 O `/chat` continua respondendo em modo extrativo; não há indisponibilidade para o usuário, há perda de qualidade.
 
-1. `python -m supportcopilot.pipelines.check_llm` mostra o erro do provedor.
+1. `GET /info` traz `llm.status` e, se `unavailable`, o erro devolvido pelo provedor na conferência feita na subida; `python -m supportcopilot.pipelines.check_llm` repete a conferência a qualquer momento.
 2. Modelo descontinuado ou nome inválido: ajuste `COPILOT_OPENAI_MODEL` / `COPILOT_GEMINI_MODEL` e reinicie.
 3. Cota ou falha do provedor: troque o provedor (`COPILOT_LLM_PROVIDER`) se houver a outra chave configurada.
 4. Chave vazada ou revogada: gere outra no provedor, atualize o segredo, reinicie as réplicas. Nenhuma chave fica na imagem nem no repositório.
@@ -68,6 +68,7 @@ Significa que um ataque passou pela entrada e o modelo cedeu; a resposta foi blo
 | Processo de pé | `GET /health` | 200 |
 | Pronto para tráfego | `GET /ready` | 200, `ready: true` |
 | Versões em uso | `GET /info` | versão do modelo, PDFs indexados, provedor de LLM |
-| LLM responde | `python -m supportcopilot.pipelines.check_llm` | `OK: ...` |
+| LLM responde | `GET /info` (`llm.status`) ou `python -m supportcopilot.pipelines.check_llm` | `ok` / `OK: ...` |
+| Demonstração ponta a ponta | `python scripts/demo.py` | 12 passos, sem erro de conexão |
 
 `/ready` com 503 lista o componente que falhou em `errors` (`triage`: modelo ausente ou com hash divergente; `chat`: nenhum PDF ou modelo de embeddings indisponível).

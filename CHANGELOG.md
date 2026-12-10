@@ -2,6 +2,30 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.2.0] - 2026-12-10
+
+Resultado de uma revisão feita como o avaliador faria: clone limpo, roteiro do README executado ao pé da letra e leitura critério a critério.
+
+### Corrigido
+
+- **Roteiro do README falhava no Windows.** O `curl` de um terminal Windows envia texto acentuado fora de UTF-8 e a API respondia 400 a toda pergunta em português. O corpo agora é reinterpretado como Windows-1252 (cabeçalho `X-Body-Transcoded` na resposta); um corpo indecifrável recebe um 400 que explica o problema.
+- **Perguntas em maiúsculas falhavam na busca.** O modelo de embeddings diferencia maiúsculas de minúsculas: só 57% das perguntas em maiúsculas passavam no portão de relevância. Uma pergunta quase toda em maiúsculas vai para o embedding em minúsculas (96,7% passam; top-4 de volta a 98,3%).
+- **Compose.** Chaves passadas por variável de ambiente em vez de `env_file` com sintaxe que exige Compose 2.24 ou mais novo.
+
+### Adicionado
+
+- **Roteiro de demonstração multiplataforma** (`scripts/demo.py`, `make demo`): doze passos com a biblioteca padrão do Python, sem depender de `curl`.
+- **Conferência do LLM na subida.** Uma chamada mínima valida chave e nome do modelo; o resultado aparece em `GET /info` (`llm.status`) e no log.
+- **Verificação da receita da imagem em Linux** (`scripts/verify_image_recipe.sh`): executa os passos do Dockerfile sem Docker, com tudo somente leitura e usuário não-root, e roda o teste de fumaça.
+- **Robustez à forma de digitar** na avaliação da busca (sem acentos, minúsculas, maiúsculas).
+- **Capturas de tela** do MLflow (run de treino, Model Registry), do Swagger e dos relatórios do Evidently em `docs/img/`.
+- **LGPD.** Distinção entre mascaramento e anonimização (art. 12), encarregado e governança (arts. 41 e 50).
+- Mensagem acionável quando o servidor MLflow não responde; página raiz no GitHub Pages.
+
+### Alterado
+
+- O README diz, já na seção de execução com Docker, que a imagem ainda não foi construída e o que foi verificado; o exemplo de resposta com LLM é rotulado como ilustrativo.
+
 ## [1.1.0] - 2026-11-23
 
 ### Adicionado

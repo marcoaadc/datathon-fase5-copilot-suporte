@@ -9,6 +9,7 @@
 | Algoritmo | TF-IDF (palavras 1-2 gramas + caracteres 2-5 gramas) e regressão logística (C=30, pesos de classe balanceados) |
 | Artefato | `models/triage/model.joblib` (5,4 MB), com SHA-256 em `metadata.json` |
 | Bibliotecas | scikit-learn 1.7.2, numpy 2.2.6 |
+| Versão | `20261120181832`, treinado na versão 1.0.0 da aplicação (`app_version` em `metadata.json`). As versões 1.1.0 e 1.2.0 não alteraram o modelo nem a limpeza do texto, por isso ele não foi retreinado |
 | Rastreamento | MLflow, experimento `copilot-triagem`; resumo em [`reports/mlflow/summary.md`](../reports/mlflow/summary.md) |
 
 ## Uso pretendido
