@@ -5,7 +5,7 @@ MLFLOW_URI ?= http://127.0.0.1:5000
 IMAGE      ?= support-copilot:latest
 
 .PHONY: help install lint format test test-fast test-cov data train drift pipeline mlflow-server api check-llm \
-        eval-guardrails eval-rag manual requirements docker-build docker-run compose-up compose-pipelines clean
+        eval-guardrails eval-rag demo manual requirements docker-build docker-run compose-up compose-pipelines clean
 
 help:
 	@echo "Alvos disponiveis:"
@@ -21,6 +21,7 @@ help:
 	@echo "  drift            Simula a degradacao e gera os relatorios do Evidently em reports/drift"
 	@echo "  pipeline         data -> train -> drift"
 	@echo "  api              Sobe a API em http://127.0.0.1:8000/docs"
+	@echo "  demo             Roteiro de demonstracao contra a API em execucao (qualquer sistema operacional)"
 	@echo "  check-llm        Confere se o provedor de LLM configurado responde"
 	@echo "  eval-guardrails  Mede bloqueio de ataques e falso positivo dos guardrails"
 	@echo "  eval-rag         Mede a busca do RAG (hit@k, MRR, limiar de relevancia)"
@@ -69,6 +70,9 @@ pipeline: data train drift
 
 api:
 	poetry run uvicorn supportcopilot.api.main:app --host 127.0.0.1 --port 8000
+
+demo:
+	poetry run python scripts/demo.py
 
 check-llm:
 	poetry run python -m supportcopilot.pipelines.check_llm
