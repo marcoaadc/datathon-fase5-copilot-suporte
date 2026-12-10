@@ -34,6 +34,9 @@ class Metrics:
             "copilot_validation_errors_total", "Requisicoes rejeitadas pelo contrato de entrada", ["route"],
             registry=registry,
         )  # fmt: skip
+        self.body_transcoded = Counter(
+            "copilot_body_transcoded_total", "Corpos recebidos fora de UTF-8 e convertidos", registry=registry
+        )
         self.predictions = Counter(
             "copilot_triage_predictions_total", "Chamados triados", ["queue", "technical"], registry=registry
         )

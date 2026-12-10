@@ -86,6 +86,27 @@ class TestValidation:
         assert response.status_code == 411
         assert response.json()["error"]["code"] == "length_required"
 
+    def test_body_in_windows_1252_is_transcoded_instead_of_rejected(self, client):
+        # E o que o curl envia a partir de um terminal Windows: texto acentuado fora de UTF-8.
+        body = '{"question": "Como faço a restauração de fábrica do roteador?"}'.encode("cp1252")
+        response = client.post("/chat", content=body, headers={"Content-Type": "application/json"})
+        assert response.status_code == 200
+        assert response.headers["X-Body-Transcoded"] == "windows-1252"
+        assert response.json()["sources"][0]["section"] == "6.3 Restauração de fábrica"
+        assert "copilot_body_transcoded_total 1.0" in client.get("/metrics").text
+
+    def test_utf8_body_is_untouched(self, client):
+        response = client.post("/chat", json={"question": "Como faço a restauração de fábrica do roteador?"})
+        assert response.status_code == 200
+        assert "X-Body-Transcoded" not in response.headers
+
+    def test_undecodable_body_gets_an_actionable_400(self, client):
+        body = b'{"text": "abc \x81\x8d\x8f def"}'  # bytes invalidos em UTF-8 e em Windows-1252
+        response = client.post("/triage", content=body, headers={"Content-Type": "application/json"})
+        assert response.status_code == 400
+        assert response.json()["error"]["code"] == "invalid_body"
+        assert "UTF-8" in response.json()["error"]["message"]
+
     def test_windows_path_in_ticket_is_not_mangled(self, client):
         text = "The router backup fails when saving to C:" + chr(92) + "network" + chr(92) + "temp, connection drops"
         assert client.post("/triage", json={"text": text}).status_code == 200

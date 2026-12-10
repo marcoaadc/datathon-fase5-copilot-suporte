@@ -29,6 +29,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from supportcopilot import __version__
 from supportcopilot.api import schemas
 from supportcopilot.api.container import Container, build_container
+from supportcopilot.api.encoding import STATE_KEY, TRANSCODED_HEADER, BodyEncodingMiddleware
 from supportcopilot.api.security import API_KEY_HEADER, RateLimiter, api_key_matches
 from supportcopilot.config.settings import Settings, get_settings
 from supportcopilot.guardrails.engine import OUTPUT_RULES
@@ -50,6 +51,7 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-store",
 }
+INVALID_BODY_MESSAGE = "Nao foi possivel ler o corpo da requisicao: envie JSON codificado em UTF-8."
 VALIDATION_MESSAGES = {
     "extra_forbidden": "campo nao permitido pelo contrato",
     "missing": "campo obrigatorio ausente",
@@ -140,6 +142,9 @@ def create_app(settings: Settings | None = None, container: Container | None = N
         state.metrics.requests.labels(request.method, route, str(response.status_code)).inc()
         state.metrics.latency.labels(request.method, route).observe(elapsed)
         response.headers[REQUEST_ID_HEADER] = request_id
+        if getattr(request.state, STATE_KEY, False):
+            state.metrics.body_transcoded.inc()
+            response.headers[TRANSCODED_HEADER] = "windows-1252"
         for header, value in SECURITY_HEADERS.items():
             response.headers.setdefault(header, value)
         if path not in ("/health", "/ready", "/metrics"):
@@ -180,6 +185,9 @@ def create_app(settings: Settings | None = None, container: Container | None = N
             return _error(401, "unauthorized", f"Informe uma chave valida no cabecalho {API_KEY_HEADER}.")
         return None
 
+    # Fica por fora do middleware acima: o corpo e convertido para UTF-8 antes de ser interpretado.
+    app.add_middleware(BodyEncodingMiddleware, max_bytes=MAX_BODY_BYTES, methods=BODY_METHODS)
+
     # O CORS e adicionado depois do middleware acima para ficar por fora dele: a requisicao de
     # preflight (OPTIONS, sem chave) e respondida antes da autenticacao, e as respostas de erro
     # tambem saem com os cabecalhos de CORS.
@@ -207,8 +215,9 @@ def create_app(settings: Settings | None = None, container: Container | None = N
 
     @app.exception_handler(StarletteHTTPException)
     async def http_handler(request: Request, error: StarletteHTTPException):
-        codes = {404: "not_found", 405: "method_not_allowed", 503: "service_unavailable"}
-        return _error(error.status_code, codes.get(error.status_code, "http_error"), str(error.detail))
+        codes = {400: "invalid_body", 404: "not_found", 405: "method_not_allowed", 503: "service_unavailable"}
+        message = INVALID_BODY_MESSAGE if error.status_code == 400 else str(error.detail)
+        return _error(error.status_code, codes.get(error.status_code, "http_error"), message)
 
     # ------------------------------------------------------------------ conversores
     def to_triage_response(prediction: TriagePrediction, model_version: str) -> schemas.TriageResponse:
