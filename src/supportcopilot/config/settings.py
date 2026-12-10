@@ -97,6 +97,8 @@ class Settings(BaseSettings):
     llm_max_output_tokens: int = Field(600, ge=50, le=4000)
     llm_timeout_seconds: float = Field(30.0, gt=0)
     llm_max_retries: int = Field(2, ge=0, le=5)
+    # Na subida, uma chamada minima confere chave e nome do modelo; o resultado aparece em GET /info.
+    llm_startup_check: bool = True
 
     # Guardrails
     extra_blocked_terms: tuple[str, ...] = ()

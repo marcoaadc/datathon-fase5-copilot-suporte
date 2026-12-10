@@ -7,14 +7,16 @@ continua de pe (e vice-versa). O que falhou fica registrado e aparece em ``GET /
 from __future__ import annotations
 
 import logging
+import threading
 from dataclasses import dataclass, field
 
 from supportcopilot.config.settings import Settings
 from supportcopilot.drift.monitor import DriftMonitor
 from supportcopilot.guardrails.engine import GuardrailEngine
 from supportcopilot.observability.metrics import Metrics
+from supportcopilot.rag import llm as llm_module
 from supportcopilot.rag.bootstrap import KnowledgeBaseReport, build_knowledge_base
-from supportcopilot.rag.llm import build_llm
+from supportcopilot.rag.llm import LLMHandle, build_llm
 from supportcopilot.rag.service import ChatService
 from supportcopilot.triage.service import TriageService
 
@@ -31,10 +33,33 @@ class Container:
     chat: ChatService | None = None
     knowledge_base_report: KnowledgeBaseReport | None = None
     startup_errors: dict[str, str] = field(default_factory=dict)
+    # Resultado da verificacao do provedor de LLM: {"status": offline|checking|ok|unavailable|not_checked, "error": ...}
+    llm_status: dict[str, str | None] = field(default_factory=lambda: {"status": llm_module.OFFLINE, "error": None})
 
     @property
     def ready(self) -> bool:
         return self.triage is not None and self.chat is not None
+
+
+def check_llm_in_background(handle: LLMHandle, status: dict[str, str | None]) -> threading.Thread:
+    """Confere o provedor sem atrasar a subida: nome de modelo descontinuado ou chave invalida
+    aparecem em ``GET /info`` e no log, em vez de so virarem "modo extrativo" na primeira pergunta."""
+
+    def run() -> None:
+        responded, error = llm_module.probe(handle)
+        status.update(status=llm_module.AVAILABLE if responded else llm_module.UNAVAILABLE, error=error)
+        if responded:
+            logger.info("provedor de LLM respondeu", extra={"provider": handle.provider, "model": handle.model_name})
+        else:
+            logger.error(
+                "provedor de LLM nao respondeu; /chat usara o modo extrativo ate a configuracao ser corrigida",
+                extra={"provider": handle.provider, "model": handle.model_name, "error": error},
+            )
+
+    status.update(status=llm_module.CHECKING, error=None)
+    thread = threading.Thread(target=run, name="llm-startup-check", daemon=True)
+    thread.start()
+    return thread
 
 
 def build_container(settings: Settings) -> Container:
@@ -58,12 +83,19 @@ def build_container(settings: Settings) -> Container:
 
     chat: ChatService | None = None
     report: KnowledgeBaseReport | None = None
+    llm_status: dict[str, str | None] = {"status": llm_module.OFFLINE, "error": None}
     try:
         knowledge_base, report = build_knowledge_base(settings, guardrails)
+        llm_handle = build_llm(settings)
+        if llm_handle is not None:
+            if settings.llm_startup_check:
+                check_llm_in_background(llm_handle, llm_status)
+            else:
+                llm_status.update(status=llm_module.NOT_CHECKED)
         chat = ChatService(
             knowledge_base,
             guardrails,
-            build_llm(settings),
+            llm_handle,
             retrieval_k=settings.retrieval_k,
             retrieval_candidates=settings.retrieval_candidates,
             min_relevance=settings.min_relevance,
@@ -90,4 +122,5 @@ def build_container(settings: Settings) -> Container:
         chat=chat,
         knowledge_base_report=report,
         startup_errors=errors,
+        llm_status=llm_status,
     )

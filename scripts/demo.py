@@ -137,7 +137,12 @@ def main() -> int:
             "     Para a resposta gerada, defina OPENAI_API_KEY ou GOOGLE_API_KEY e suba a API de novo.\n"
         )
     else:
-        print(f"LLM: {provider} ({model}). O /chat gera a resposta a partir dos trechos do manual.\n")
+        status = info["llm"].get("status")
+        print(f"LLM: {provider} ({model}), verificacao na subida: {status}.")
+        if status == "unavailable":
+            print(f"     O provedor recusou a chamada: {info['llm'].get('error')}")
+            print("     Ajuste a chave ou o nome do modelo; ate la o /chat usa o modo extrativo.")
+        print()
     knowledge = info["knowledge_base"]
     print(f"Base de conhecimento: {knowledge['chunks_indexed']} chunks de {', '.join(knowledge['sources'])}\n")
     for number, (title, method, path, body) in enumerate(STEPS, start=1):

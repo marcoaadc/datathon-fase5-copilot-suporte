@@ -11,13 +11,9 @@ from __future__ import annotations
 import argparse
 import time
 
-from langchain_core.messages import HumanMessage
-
 from supportcopilot.config.settings import get_settings
 from supportcopilot.observability.logs import configure_logging
-from supportcopilot.rag.llm import build_llm
-
-PROBE = "Responda apenas com a palavra: ok"
+from supportcopilot.rag.llm import build_llm, probe
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -29,15 +25,12 @@ def main(argv: list[str] | None = None) -> int:
         print("Nenhum provedor configurado (defina OPENAI_API_KEY ou GOOGLE_API_KEY). O /chat usa o modo extrativo.")
         return 2
     started = time.perf_counter()
-    try:
-        response = handle.client.invoke([HumanMessage(content=PROBE)])
-    except Exception as error:
-        print(f"FALHA em {handle.provider}/{handle.model_name}: {type(error).__name__}: {str(error)[:400]}")
+    responded, error = probe(handle)
+    if not responded:
+        print(f"FALHA em {handle.provider}/{handle.model_name}: {error}")
         print("Verifique a chave e o nome do modelo (COPILOT_OPENAI_MODEL / COPILOT_GEMINI_MODEL).")
         return 1
-    elapsed = time.perf_counter() - started
-    text = response.content if isinstance(response.content, str) else str(response.content)
-    print(f"OK: {handle.provider}/{handle.model_name} respondeu em {elapsed:.1f}s: {text.strip()[:80]!r}")
+    print(f"OK: {handle.provider}/{handle.model_name} respondeu em {time.perf_counter() - started:.1f}s")
     return 0
 
 

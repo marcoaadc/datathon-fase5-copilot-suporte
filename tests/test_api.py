@@ -358,7 +358,7 @@ class TestOperations:
         assert info["triage"]["test_metrics"]["accuracy"] > 0.5
         assert info["knowledge_base"]["chunks_indexed"] > 30
         assert info["knowledge_base"]["chunks_quarantined"] == 0
-        assert info["llm"] == {"provider": "offline", "model": None}
+        assert info["llm"] == {"provider": "offline", "model": None, "status": "offline", "error": None}
         assert info["contract"] == {"max_text_chars": 1000}
         assert [rule["rule_id"] for rule in info["guardrails"]["input"]] == [f"GR-0{n}" for n in range(1, 10)]
         assert [rule["rule_id"] for rule in info["guardrails"]["output"]] == ["GO-01", "GO-02", "GO-03", "GO-04"]

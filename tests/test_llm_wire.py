@@ -17,8 +17,11 @@ import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from supportcopilot.api.app import create_app
+from supportcopilot.api.container import build_container
 from supportcopilot.guardrails.engine import GuardrailEngine
 from supportcopilot.pipelines import check_llm
+from supportcopilot.rag import llm
 from supportcopilot.rag.llm import build_llm
 from supportcopilot.rag.service import ANSWERED, MODE_EXTRACTIVE, MODE_LLM, ChatService
 from tests.conftest import build_settings
@@ -153,7 +156,7 @@ class TestCheckLlmCli:
         monkeypatch.setattr(check_llm, "configure_logging", lambda *args: None)
         assert check_llm.main([]) == 0
         assert "OK: openai/modelo-de-teste" in capsys.readouterr().out
-        assert provider.requests[-1]["messages"][0]["content"] == check_llm.PROBE
+        assert provider.requests[-1]["messages"][0]["content"] == llm.PROBE
 
     def test_reports_failure_with_the_provider_message(self, wired, monkeypatch, capsys):
         provider, _, settings = wired
@@ -168,3 +171,41 @@ class TestCheckLlmCli:
         monkeypatch.setattr(check_llm, "configure_logging", lambda *args: None)
         assert check_llm.main([]) == 2
         assert "Nenhum provedor configurado" in capsys.readouterr().out
+
+
+class TestStartupCheck:
+    """Na subida, a API confere o provedor e publica o resultado em ``GET /info``."""
+
+    @staticmethod
+    def _wait(container, timeout: float = 20.0) -> dict:
+        deadline = time.time() + timeout
+        while container.llm_status["status"] == llm.CHECKING and time.time() < deadline:
+            time.sleep(0.05)
+        return container.llm_status
+
+    def test_working_provider_is_reported_as_ok(self, wired):
+        from fastapi.testclient import TestClient
+
+        provider, _, settings = wired
+        container = build_container(settings)
+        assert self._wait(container) == {"status": "ok", "error": None}
+        assert provider.requests[-1]["messages"][0]["content"] == llm.PROBE
+        with TestClient(create_app(container=container)) as api:
+            info = api.get("/info").json()["llm"]
+        assert info == {"provider": "openai", "model": "modelo-de-teste", "status": "ok", "error": None}
+
+    def test_invalid_model_or_key_is_reported_with_the_provider_error(self, wired):
+        provider, _, settings = wired
+        provider.status = 404
+        status = self._wait(build_container(settings))
+        assert status["status"] == "unavailable"
+        assert "NotFoundError" in status["error"]
+
+    def test_check_can_be_disabled(self, wired):
+        provider, _, settings = wired
+        container = build_container(settings.model_copy(update={"llm_startup_check": False}))
+        assert container.llm_status["status"] == "not_checked"
+        assert provider.requests == []
+
+    def test_without_provider_the_status_is_offline(self, workspace):
+        assert build_container(build_settings(workspace)).llm_status == {"status": "offline", "error": None}

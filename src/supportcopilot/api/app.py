@@ -397,6 +397,7 @@ def create_app(settings: Settings | None = None, container: Container | None = N
             "llm": {
                 "provider": state.chat.provider if state.chat else None,
                 "model": state.chat.model_name if state.chat else None,
+                **state.llm_status,
             },
             "contract": {"max_text_chars": settings.max_text_chars},
             "guardrails": {

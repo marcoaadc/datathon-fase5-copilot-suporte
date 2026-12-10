@@ -11,10 +11,15 @@ import logging
 from dataclasses import dataclass
 
 from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import HumanMessage
 
 from supportcopilot.config.settings import Settings
 
 logger = logging.getLogger(__name__)
+
+
+PROBE = "Responda apenas com a palavra: ok"
+OFFLINE, CHECKING, AVAILABLE, UNAVAILABLE, NOT_CHECKED = "offline", "checking", "ok", "unavailable", "not_checked"
 
 
 @dataclass(frozen=True)
@@ -22,6 +27,15 @@ class LLMHandle:
     provider: str
     model_name: str
     client: BaseChatModel
+
+
+def probe(handle: LLMHandle) -> tuple[bool, str | None]:
+    """Uma chamada minima ao provedor, sem dado de usuario. Devolve ``(respondeu, erro)``."""
+    try:
+        handle.client.invoke([HumanMessage(content=PROBE)])
+    except Exception as error:
+        return False, f"{type(error).__name__}: {str(error)[:300]}"
+    return True, None
 
 
 def build_llm(settings: Settings) -> LLMHandle | None:
